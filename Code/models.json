@@ -1,50 +1,26 @@
 {
-  "model_directory": "",
-  "years": [null, null],
+  "model_directory": "/work/DATA/CMIP6/freq_day",
+  "years": [1995, 2014],
   "edge_days": 100,
   "save_prepared": false,
   "files": {
-    "pr": "",
-    "rlut": "",
-    "ua": "",
-    "va": "",
-    "wap": "",
-    "ta": "",
-    "hus": "",
-    "zg": "",
-    "hur": "",
-    "ps": "",
-    "prc": "",
-    "prw": "",
-    "sftlf": "",
-    "areacella": "",
-    "rsdt": "",
-    "rsut": "",
-    "rsds": "",
-    "rsus": "",
-    "rlds": "",
-    "rlus": "",
-    "hfls": "",
-    "hfss": ""
+    "pr": "{model_directory}/precipitation_flux/{model}/pr_day_{model}_{experiment}_{member}_{grid}_*.nc",
+    "hus": "{model_directory}/specific_humidity/{model}/hus_day_{model}_{experiment}_{member}_{grid}_*.nc"
   },
   "runs": [
-    {
-      "model": "TaiESM1",
-      "experiment": "historical",
-      "member": "r1i1p1f1",
-      "grid": "",
-      "calendar": "",
-      "combined": "",
-      "files": {}
-    },
-    {
-      "model": "MIROC6",
-      "experiment": "historical",
-      "member": "r1i1p1f1",
-      "grid": "",
-      "calendar": "",
-      "combined": "",
-      "files": {}
-    }
+    {"model": "ACCESS-CM2", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "BCC-CSM2-MR", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "CESM2-WACCM", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "CMCC-CM2-SR5", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "CMCC-ESM2", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "CanESM5", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "IITM-ESM", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "MIROC6", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "MPI-ESM1-2-HR", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "MPI-ESM1-2-LR", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "MRI-ESM2-0", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "NESM3", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "NorESM2-MM", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"},
+    {"model": "TaiESM1", "experiment": "historical", "member": "r1i1p1f1", "grid": "gn"}
   ]
 }

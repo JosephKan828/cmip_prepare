@@ -1,4 +1,4 @@
-"""Configuration, CLI, isolated batch and independent M5 integration checks."""
+"""Configuration, CLI, batch diagnostics, summary and figure integration checks."""
 import json
 import os
 from pathlib import Path
@@ -94,7 +94,10 @@ def test_batch_discovers_models_isolates_failure_and_retries(tmp_path):
     assert attempted.returncode != 0 and "Completed 1 of 2" in attempted.stdout
     first = next(out.iterdir())
     assert "No matching" in (first / "logs/A_historical_r1.log").read_text()
-    assert len(list(first.glob("*/metrics.csv"))) == 1
+    assert len(list(first.glob("*/availability.csv"))) == 1
+    assert pd.read_csv(first / "M5/runs.csv").model.tolist() == ["B"]
+    assert len(list(first.glob("figures/B_*/M1_pr_spectra.png"))) == 1
+    assert not (first / "figures/M5").exists()
     _write_rain(root / "A" / "A_r1_complete.nc", "A")
     retried = _batch(config, "--model", "A", "--member", "r1")
     assert retried.returncode == 0, retried.stderr
@@ -104,6 +107,50 @@ def test_batch_discovers_models_isolates_failure_and_retries(tmp_path):
     spread = pd.read_csv(summary / "spread.csv").set_index("metric")
     assert spread.loc["pr_MJO_period_days", "n"] == 2
     assert spread.loc["pr_MJO_period_days", "mean"] == 48
+
+
+def test_one_command_runs_summary_and_plots(tmp_path):
+    config = tmp_path / "models.json"
+    for model in ("A", "B"):
+        _write_rain(tmp_path / f"{model}.nc", model)
+    config.write_text(json.dumps(dict(
+        files={"pr": "{model}.nc"},
+        runs=[dict(model=model, experiment="historical", member="r1") for model in ("A", "B")],
+    )))
+    result = _batch(config, "--jobs", "2", "--dpi", "60")
+    assert result.returncode == 0, result.stdout + result.stderr
+    batch = next((tmp_path / "output with spaces").iterdir())
+    assert set(pd.read_csv(batch / "M5/model_means.csv").model) == {"A", "B"}
+    assert (batch / "M5/spread.csv").is_file()
+    assert len(list(batch.glob("figures/*/M2_pr_winter_hov.png"))) == 2
+    comparison = batch / "figures/M5/historical_comparison.png"
+    assert comparison.stat().st_size > 0
+    assert "Comparison:" in (batch / "logs/figures.log").read_text()
+    assert "2 models" in (batch / "logs/summary.log").read_text()
+
+
+def test_batch_options_and_incompatible_periods(tmp_path):
+    config = tmp_path / "models.json"
+    _write_rain(tmp_path / "A.nc", "A", stop=8)
+    _write_rain(tmp_path / "B.nc", "B", stop=12)
+    config.write_text(json.dumps(dict(
+        files={"pr": "{model}.nc"},
+        runs=[dict(model=model, experiment="historical", member="r1") for model in ("A", "B")],
+    )))
+    out = tmp_path / "output with spaces"
+    assert _batch(config, "--dpi", "0").returncode == 2
+    assert not out.exists()
+    result = _batch(config, "--model", "A", "--diagnostics-only")
+    assert result.returncode == 0, result.stderr
+    first = next(out.iterdir())
+    assert list(first.glob("*/availability.csv"))
+    assert not (first / "M5").exists() and not (first / "figures").exists()
+    result = _batch(config)
+    assert result.returncode != 0
+    second, = set(out.iterdir()) - {first}
+    assert "Incompatible end" in (second / "logs/summary.log").read_text()
+    assert len(list(second.glob("figures/*/M0_climatology.png"))) == 2
+    assert not (second / "figures/M5").exists()
 
 
 def test_summary_weights_models_and_checks_periods(tmp_path):

@@ -2,7 +2,7 @@
 
 Evaluate the Madden–Julian oscillation (MJO) and convectively coupled equatorial waves (CCEWs) in CMIP simulations and observations. The six analysis modules follow the [CMIP7 Group 6 protocol](CMIP7_protocol.pdf). They take prepared arrays or tables, so you can run individual diagnostics without loading every variable.
 
-[Run multiple models](#run-multiple-models) · [Run on local files](#run-on-local-files) · [Quick start](#quick-start) · [Preparing inputs](#preparing-inputs) · [Function reference](#function-reference) · [Tests](#tests)
+[Run multiple models](#run-multiple-models) · [Plot saved diagnostics](#plot-saved-diagnostics) · [Run on local files](#run-on-local-files) · [Quick start](#quick-start) · [Preparing inputs](#preparing-inputs) · [Function reference](#function-reference) · [Tests](#tests)
 
 ## Repository guide
 
@@ -10,10 +10,11 @@ Evaluate the Madden–Julian oscillation (MJO) and convectively coupled equatori
 | --- | --- | --- |
 | [CMIP7_protocol.pdf](CMIP7_protocol.pdf) | Scientific definitions, pilot settings, priorities and the study IDs A1–A6 and B1–B5. | Pages 1–7 |
 | [src/README.md](src/README.md) | Worked examples connecting daily rain, pressure profiles, budgets, EOF regressions and output. | [Examples](src/README.md#daily-rain-example) |
-| [Code/models.json](Code/models.json) | Shared analysis settings, model entries, optional grid and calendar checks, and blank input paths. | [Run multiple models](#run-multiple-models) |
-| [Code/run_batch.sh](Code/run_batch.sh) | Select runs, launch independent Python processes and keep separate logs. | [Batch execution](#batch-execution) |
+| [Code/models.json](Code/models.json) | Historical CMIP6 test runs, shared daily precipitation and specific humidity paths, and analysis settings. | [Run multiple models](#run-multiple-models) |
+| [Code/run_batch.sh](Code/run_batch.sh) | Run diagnostics, generate M5 summary tables and plot all available figures in one command. | [Batch execution](#batch-execution) |
 | [Code/run_diagnostics.py](Code/run_diagnostics.py) | Shared single-run driver. Accepts the JSON configuration, command-line paths or local Python settings. | [Run on local files](#run-on-local-files) |
 | [Code/summarize.py](Code/summarize.py) | Independent M5 comparison across completed runs and batches. | [Compare models](#compare-models) |
+| [Code/plot_diagnostics.py](Code/plot_diagnostics.py) | Per-run PNGs and inter-model comparisons from saved numerical output. | [Plot saved diagnostics](#plot-saved-diagnostics) |
 | [Code/prepare_data.py](Code/prepare_data.py) | NetCDF loading, coordinate and unit conversion, calendar checks and seasonal adjustment. | [Driver functions](#driver-functions) |
 | [src/M0.py](src/M0.py) | Inventory, climatology, spatial weighting and shared statistics. | [M0](#m0) |
 | [src/M1.py](src/M1.py) | Wave spectra, masks, filtering, variance and observational skill. | [M1](#m1) |
@@ -26,34 +27,49 @@ Evaluate the Madden–Julian oscillation (MJO) and convectively coupled equatori
 | [Code/prec_ps/diag.sh](Code/prec_ps/diag.sh) | Partial shell setup for discovering models. It sets paths and uses Bash array syntax. It stops before computing spectra. | [Precipitation driver](#precipitation-driver) |
 | [tests/test_protocol.py](tests/test_protocol.py) | Synthetic data generators, diagnostic checks and a NetCDF round trip. | [Tests](#tests) |
 | [tests/test_driver.py](tests/test_driver.py) | Temporary NetCDF inputs for loading, validation and end-to-end diagnosis checks. | [Tests](#tests) |
+| [tests/test_plot_diagnostics.py](tests/test_plot_diagnostics.py) | Plot coverage, missing values, member averaging and period checks. | [Tests](#tests) |
 | [tests/test_batch.py](tests/test_batch.py) | Model selection, command-line inputs, failure isolation, retries and equal-model summaries. | [Tests](#tests) |
 
 ## Run multiple models
 
-Use the [Python dependencies](#run-on-local-files) and Bash 4.3 or newer. Run the commands below from the repository root. To use a particular interpreter, activate its environment or set the shell variable `PYTHON` to its executable path.
+From the repository root, run the complete workflow with one command.
+
+```bash
+bash Code/run_batch.sh
+```
+
+This uses [Code/models.json](Code/models.json) and writes the numerical results, M5 summaries and PNG figures to one new directory under `output/diagnostics/`. The shell prints the directory name at startup. The default is one worker. Use `bash Code/run_batch.sh --jobs 2 --dpi 300` for two concurrent model runs and 300 DPI figures.
+
+Use Bash 4.3 or newer and the [Python dependencies](#run-on-local-files) plus Matplotlib. When running from Conda's base interpreter, the script uses the local `atmos-env` interpreter if present under `$CONDA_PREFIX/envs/`. Otherwise it uses the active Python. Set `PYTHON` to an executable path to override this selection.
 
 ### Configure inputs
 
-Open [Code/models.json](Code/models.json). **All input paths are blank.** The template includes TaiESM1 and MIROC6 historical runs. Each entry in `runs` represents one unique model, experiment and member. Add entries for additional models or members. The driver checks supplied identifiers against available file metadata before computing anything.
+[Code/models.json](Code/models.json) selects 14 historical runs for 1995–2014, each using member `r1i1p1f1` and grid `gn`. The shared patterns read daily `pr` and pressure-level `hus` directly from the model folders under `/work/DATA/CMIP6/freq_day`. They skip regional `europe/` subfolders. These inputs support precipitation spectra, wave maps and lag regressions with humidity profiles. M3 and M4 require [additional fields](#run-on-local-files).
 
-- **Separate files per model.** In each run's `files` object, add a key such as `"pr"` with the path to that model's daily precipitation file. Use a list of paths or a quoted glob pattern for time slices. For a merged file, set that run's `combined` path. Leave unused runs blank to skip them.
+The test set excludes ACCESS-ESM1-5 because its rain and humidity grids differ and AWI-CM-1-1-MR because the archive lacks its historical daily files. It also excludes FGOALS-g3 and NorESM2-LM as a precaution. Their overlapping filename ranges affect monthly historical `tas` and daily `ssp126`, respectively. Neither dataset is used in this test.
+
+Each entry in `runs` represents one unique model, experiment and member. The driver checks supplied identifiers against available file metadata.
+
+- **Separate files per model.** In each run's `files` object, add a key such as `"pr"` with the path to that model's daily precipitation file. Use a list of paths or a quoted glob pattern for time slices. For a merged file, set that run's `combined` path and disable any shared paths it replaces. Remove unused runs or select runs with command-line filters.
 - **Shared archive layout.** Fill in a path or pattern once in the top-level `files` object. Tokens `{model}`, `{experiment}`, `{member}`, `{grid}` and `{model_directory}` expand for each run. For example, a directory containing one folder per model can use the pattern `{model_directory}/{model}/pr_day_{model}_{experiment}_{member}_*.nc` for `pr`. Restrict a pattern to a single grid. Per-run paths override shared entries. A per-run empty string disables that shared variable.
-- **Discover model folders.** Set `model_directory` to their parent directory and replace the two sample runs with one entry using `"model": "*"`. Set the desired experiment and member on that entry. Each visible subdirectory name becomes a model ID. Nonmatching file patterns fail that run and are recorded in its log.
+- **Discover model folders.** For a directory with one folder per model, set `model_directory` to their parent and use one entry with `"model": "*"`, the desired experiment and member. Each visible subdirectory name becomes a model ID. Keep the explicit list for this archive because `freq_day` contains variable folders and the test set excludes some models.
 - **Comparison settings.** Set `years` to a shared inclusive range, e.g. `[1995, 2014]`. A null endpoint leaves that end open. You can override `years`, `edge_days` and `save_prepared` per run. Leave `grid` and `calendar` empty for automatic detection or provide expected metadata values. Native calendars are preserved.
 
 JSON paths are relative to the configuration file. Command-line paths are relative to the working directory. Quoting patterns prevents the shell from expanding them before Python selects the run.
 
 ### Batch execution
 
-List configured entries, then check actual paths, metadata, unit conversions, time continuity and grid alignment before writing results. The dry run does not execute FFTs or check every field value.
+These optional commands check inputs or run a smaller case. The dry run checks paths, metadata, unit conversions, time continuity and grid alignment. It skips FFTs, summaries and plotting, and writes no batch directory.
 
 ```bash
-python Code/run_diagnostics.py --config Code/models.json --list-runs
 bash Code/run_batch.sh --dry-run
-bash Code/run_batch.sh --jobs 2
+bash Code/run_batch.sh --model CanESM5 --years 2013 2014  # short test with figures
+bash Code/run_batch.sh --diagnostics-only                # skip summaries and figures
 ```
 
-The default is one worker. Increase `--jobs` only when memory allows multiple full-record FFTs. Use `--config` for another JSON file and `--output-dir` to change the parent directory. Each invocation gets a fresh `batch_XXXXXXXX` directory under `output/diagnostics` with separate run directories and a `logs` folder. A failed run does not stop other runs. The shell returns a nonzero status if any fail.
+Increase `--jobs` only when memory allows multiple full-record FFTs. Use `--config` for another JSON file and `--output-dir` to change the parent directory. Each batch contains a folder per successful run, [M5 tables](#compare-models) in `M5/`, [plots](#plot-saved-diagnostics) in `figures/` and logs in `logs/`. The default PNG resolution is 160 DPI.
+
+The script waits for all workers before summarizing and plotting completed runs. If only one model succeeds, its individual plots are still generated. If the summary fails, for example because periods differ, the script tries individual plots only. The shell returns a nonzero status if any run or post-processing step fails. Check the model logs, `logs/summary.log` and `logs/figures.log` for details.
 
 To retry one run after correcting its inputs, select it with any combination of the three exact filters. The command below creates a separate batch containing that member.
 
@@ -70,9 +86,56 @@ python Code/run_diagnostics.py --model TaiESM1 --experiment historical --member 
 
 Use `--edge-days`, `--save-prepared` or `--no-save-prepared` to override these settings for a command. Both entry points accept `--help`.
 
+### Plot saved diagnostics
+
+The shell runs [Code/plot_diagnostics.py](Code/plot_diagnostics.py) automatically. To regenerate PNGs from saved numerical results without rerunning diagnostics, use the command below. Replace `batch_XXXXXXXX` with the directory printed by `run_batch.sh`. Plotting works without a display and leaves numerical files unchanged.
+
+```bash
+conda activate atmos-env
+BATCH_DIR=output/diagnostics/batch_XXXXXXXX
+python Code/plot_diagnostics.py "$BATCH_DIR"
+```
+
+This produces **both** the per-run diagnostics and one comparison per eligible experiment. The comparison needs two or more models sharing a metric and a consistent analysis period and preprocessing. The script averages members within each model before calculating the equal-model mean. A missing value leaves a blank in the plot. A single-model batch still produces the per-run figures.
+
+| Output under `$BATCH_DIR/figures/` | Contents |
+| --- | --- |
+| `M5/historical_comparison.png` | Model values and means for MJO east/west power ratio, MJO amplitude and speed, winter ridge speed, Kelvin amplitude and speed, when available. Amplitude is the band standard deviation. |
+| `<run>/M0_*.png` | Mean fields, with pressure profiles averaged over 10°S–10°N. |
+| `<run>/M1_*.png` | Symmetric and antisymmetric power, background, normalized spectra, wave masks, rainfall persistence, seasonal variance and the last 180 days of filtered equatorial signals. |
+| `<run>/M2_*.png` | Local and Kelvin indices, longitude–lag diagrams, tracked peaks and pressure sections at selected lags. Positive lags follow the reference index. |
+| `<run>/M3_*.png`, `<run>/M4_*.png` | Available process and budget diagnostics from runs with [additional inputs](#run-on-local-files). The default `pr` and `hus` inputs do not produce these files. |
+
+For the default daily runs, the 15 numerical products produce 16 figures because raw and normalized spectra are separate. Rainfall and specific humidity use mm/day and g/kg in the plots. Optional prepared inputs and files absent from the current `settings.json` product list are ignored.
+
+**Other plotting commands** use the same batch directory.
+
+```bash
+# Inter-model comparison only, without opening the NetCDF products
+python Code/plot_diagnostics.py "$BATCH_DIR" --comparison-only
+
+# All available per-run figures, without comparing models
+python Code/plot_diagnostics.py "$BATCH_DIR" --runs-only
+
+# Additional comparison with specific metrics.csv columns (up to six)
+python Code/plot_diagnostics.py "$BATCH_DIR" --comparison-only \
+    --metrics pr_MJO_period_days pr_MJO_speed pr_Kelvin_speed
+```
+
+Custom comparisons end in `_comparison_custom.png`. Use `--output-dir DIR` for a different destination or `--dpi 300` for higher resolution. To plot a single run, pass the directory containing its `availability.csv` and `settings.json`. For retries stored separately, pass all matching batches together, e.g. `python Code/plot_diagnostics.py "$BATCH_DIR" "$RETRY_DIR"`. Each member may occur only once in a comparison. Output defaults to `figures/` under the first input.
+
+The comparison uses the same run checks and averaging as [summarize.py](Code/summarize.py). The plotter can also read an existing summary with only `model_means.csv` and `runs.csv`. Use `python Code/plot_diagnostics.py "$BATCH_DIR/M5" --output-dir "$BATCH_DIR/figures"`.
+
+The separate [WK99 precipitation driver](#precipitation-driver) uses different spectral windows and reads daily rainfall directly. It is independent of these saved M1 spectra.
+
 ### Compare models
 
-After reviewing the logs, run the M5 command printed by the shell. Supply the actual batch directory. If you retried failed members, pass both directories together, e.g. `python Code/summarize.py "$BATCH_DIR" "$RETRY_DIR"`. Each completed member must occur only once.
+The shell runs [Code/summarize.py](Code/summarize.py) once per batch. To combine successful members from the original batch and a retry, set `BATCH_DIR` and `RETRY_DIR` to the two directories and run the following commands. Each completed member must occur only once.
+
+```bash
+python Code/summarize.py "$BATCH_DIR" "$RETRY_DIR"
+python Code/plot_diagnostics.py "$BATCH_DIR" "$RETRY_DIR"
+```
 
 The summary uses completed run folders, checks the analysis window, sampling and preprocessing settings within each experiment, then averages members before calculating model spread. It accepts December 30 as the end of year for 360-day calendars. Check grid comparability and variable coverage before interpreting results. The summary uses the first batch's `M5/` folder by default or a directory supplied with `--output-dir`.
 
