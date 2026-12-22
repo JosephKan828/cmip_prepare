@@ -164,10 +164,10 @@ def spectrum(ds, page):
                 extend = "min"
             caption = f"log₁₀ power  [{units}]"
         elif suffix == "_ratio" and variable == "pr":
-            scale = (.8, 1.5)
+            scale = (1, 1.5)
             cmap = matplotlib.colormaps["Purples"].with_extremes(under="white")
             extend = "max"
-            ticks = (.8, 1, 1.25, 1.5)
+            ticks = (1, 1.1, 1.2, 1.3, 1.4, 1.5)
         title = f"{signal}  ·  Wavenumber–frequency spectrum"
         if suffix == "_ratio":
             title = f"{signal}  ·  Power relative to the background"
@@ -322,9 +322,9 @@ def field_pages(ds, page, name):
         suffix = f"_{first // 6 + 1}" if len(names) > 6 else ""
         layout = {}
         if name == "M0_climatology" and "pr" in group:
-            layout["width"] = 16 if len(group) > 1 else 12.8
+            layout["width"] = 18 if len(group) > 1 else 14.4
             if len(group) == 2:
-                layout["gridspec_kw"] = {"width_ratios": [1.35 if key == "pr" else 1 for key in group]}
+                layout["gridspec_kw"] = {"width_ratios": [1.6 if key == "pr" else 1 for key in group]}
         with page(title, len(group), suffix=suffix, **layout) as (fig, axes):
             for ax, key in zip(axes, group):
                 f = ds[key]

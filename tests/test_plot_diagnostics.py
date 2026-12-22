@@ -48,8 +48,8 @@ def test_plot_rain_and_humidity(tmp_path, monkeypatch):
             if path.stem == "M1_pr_spectra_ratio":
                 for ax in axes:
                     mesh = next(layer for layer in ax.collections if isinstance(layer, QuadMesh))
-                    np.testing.assert_allclose(mesh.to_rgba(.79), (1, 1, 1, 1))
-                    assert mesh.to_rgba(.8) != (1, 1, 1, 1)
+                    np.testing.assert_allclose(mesh.to_rgba(.99), (1, 1, 1, 1))
+                    assert mesh.to_rgba(1.0) != (1, 1, 1, 1)
                 assert mesh.colorbar.extend == "max"
             elif path.stem == "M0_climatology":
                 rainfall = next(layer for layer in axes[0].collections if isinstance(layer, QuadMesh))
@@ -67,7 +67,7 @@ def test_plot_rain_and_humidity(tmp_path, monkeypatch):
     expected_panels = {
         "M0_climatology": [("BrBG", (0, 15), True), ("Blues", (0, 20), False)],
         "M1_pr_spectra": [("Reds", (-12, -10), False)] * 3,
-        "M1_pr_spectra_ratio": [("Purples", (.8, 1.5), False)] * 2,
+        "M1_pr_spectra_ratio": [("Purples", (1, 1.5), False)] * 2,
         "M1_pr_MJO_filtered": [("YlGn", (-5, 5), False)],
         "M2_pr_winter_hov": [("YlGn", (-5, 5), False)],
         "M1_pr_Kelvin_filtered": [("YlGnBu", (-5, 5), False)],
@@ -77,9 +77,8 @@ def test_plot_rain_and_humidity(tmp_path, monkeypatch):
         "M1_pr_persistence": [("BrBG", (0, 1), True)],
     }
     assert {name: rendered[name] for name in expected_panels} == expected_panels
-    assert all(widths[name] == 16 for name in (
-        "M0_climatology", "M1_pr_MJO_seasonal", "M1_pr_Kelvin_seasonal"
-    ))
+    assert widths["M0_climatology"] == 18
+    assert widths["M1_pr_MJO_seasonal"] == widths["M1_pr_Kelvin_seasonal"] == 16
 
 
 def _metric_run(root, model, member, value, experiment="historical"):

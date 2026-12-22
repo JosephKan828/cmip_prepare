@@ -115,7 +115,7 @@ The rainfall and humidity diagnostics use fixed color scales so the same color r
 | Mean rainfall | `BrBG` | 0 to 15 mm/day |
 | Mean specific humidity | `Blues` | 0 to 20 g/kg |
 | Rainfall power, all three spectrum panels | `Reds` | −12 to −10, log₁₀ of power in (kg m⁻² s⁻¹)² |
-| Rainfall power divided by background | `Purples` | 0.8 to 1.5. Ratios below 0.8 are white, and the color bar extends above 1.5. |
+| Rainfall power divided by background | `Purples` | 1.0 to 1.5. Ratios below 1.0 are white, and the color bar extends above 1.5. |
 | MJO-filtered rainfall and winter rainfall Hovmöller | `YlGn` | −5 to 5 |
 | Kelvin-filtered rainfall and Kelvin rainfall Hovmöller | `YlGnBu` | −5 to 5 |
 | MJO and Kelvin seasonal rainfall variance | `Blues` | 0 to 20 (mm/day)² |
