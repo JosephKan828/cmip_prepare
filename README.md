@@ -15,6 +15,7 @@ Evaluate the Madden–Julian oscillation (MJO) and convectively coupled equatori
 | [Code/run_diagnostics.py](Code/run_diagnostics.py) | Shared single-run driver. Accepts the JSON configuration, command-line paths or local Python settings. | [Run on local files](#run-on-local-files) |
 | [Code/summarize.py](Code/summarize.py) | Independent M5 comparison across completed runs and batches. | [Compare models](#compare-models) |
 | [Code/plot_diagnostics.py](Code/plot_diagnostics.py) | Per-run PNGs and inter-model comparisons from saved numerical output. | [Plot saved diagnostics](#plot-saved-diagnostics) |
+| [Code/composite_profiles.py](Code/composite_profiles.py) | Per-model humidity profiles around MJO-scale and Kelvin rainfall events. | [Composite vertical profiles](#composite-vertical-profiles) |
 | [Code/prepare_data.py](Code/prepare_data.py) | NetCDF loading, coordinate and unit conversion, calendar checks and seasonal adjustment. | [Driver functions](#driver-functions) |
 | [src/M0.py](src/M0.py) | Inventory, climatology, spatial weighting and shared statistics. | [M0](#m0) |
 | [src/M1.py](src/M1.py) | Wave spectra, masks, filtering, variance and observational skill. | [M1](#m1) |
@@ -142,6 +143,20 @@ Custom comparisons end in `_comparison_custom.png`. Use `--output-dir DIR` for a
 The comparison uses the same run checks and averaging as [summarize.py](Code/summarize.py). The plotter can also read an existing summary with only `model_means.csv` and `runs.csv`. Use `python Code/plot_diagnostics.py "$BATCH_DIR/M5" --output-dir "$BATCH_DIR/figures"`.
 
 The separate [WK99 precipitation driver](#precipitation-driver) uses different spectral windows and reads daily rainfall directly. It is independent of these saved M1 spectra.
+
+### Composite vertical profiles
+
+Run the composite driver after the batch completes. It reuses the saved local and Kelvin rainfall indices and reads the daily specific humidity files recorded in each run's metadata.
+
+```bash
+conda activate atmos-env
+python Code/composite_profiles.py output/diagnostics/batch_2IyByQkH \
+    --output-dir output/presentation/vertical_composites
+```
+
+Both indices use the 85–95°E, 5°S–5°N rainfall box. The driver selects local maxima at least one standard deviation above the model's reference-month mean. For the 20–100 day MJO-scale index it uses November–April peak dates, a 30-day minimum spacing and ±30-day lag windows. For the Kelvin index it uses all months, a 7-day minimum spacing and ±10-day lag windows. Each retained peak needs a complete lag window. The humidity response is the event mean of unfiltered anomalies over 85–95°E, 10°S–10°N.
+
+The output includes a PDF with lag–pressure diagrams and vertical profiles for each model, a Markdown description of the selection criteria, and CSV tables of event dates, humidity composites, bootstrap intervals and coverage at each pressure.
 
 ### Compare models
 
