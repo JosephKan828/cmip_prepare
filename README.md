@@ -2,7 +2,7 @@
 
 Evaluate the Madden–Julian oscillation (MJO) and convectively coupled equatorial waves (CCEWs) in CMIP simulations and observations. The six analysis modules follow the [CMIP7 Group 6 protocol](CMIP7_protocol.pdf). They take prepared arrays or tables, so you can run individual diagnostics without loading every variable.
 
-[Quick start](#quick-start) · [Preparing inputs](#preparing-inputs) · [Function reference](#function-reference) · [Tests](#tests)
+[Run multiple models](#run-multiple-models) · [Run on local files](#run-on-local-files) · [Quick start](#quick-start) · [Preparing inputs](#preparing-inputs) · [Function reference](#function-reference) · [Tests](#tests)
 
 ## Repository guide
 
@@ -10,6 +10,11 @@ Evaluate the Madden–Julian oscillation (MJO) and convectively coupled equatori
 | --- | --- | --- |
 | [CMIP7_protocol.pdf](CMIP7_protocol.pdf) | Scientific definitions, pilot settings, priorities and the study IDs A1–A6 and B1–B5. | Pages 1–7 |
 | [src/README.md](src/README.md) | Worked examples connecting daily rain, pressure profiles, budgets, EOF regressions and output. | [Examples](src/README.md#daily-rain-example) |
+| [Code/models.json](Code/models.json) | Shared analysis settings, model entries, optional grid and calendar checks, and blank input paths. | [Run multiple models](#run-multiple-models) |
+| [Code/run_batch.sh](Code/run_batch.sh) | Select runs, launch independent Python processes and keep separate logs. | [Batch execution](#batch-execution) |
+| [Code/run_diagnostics.py](Code/run_diagnostics.py) | Shared single-run driver. Accepts the JSON configuration, command-line paths or local Python settings. | [Run on local files](#run-on-local-files) |
+| [Code/summarize.py](Code/summarize.py) | Independent M5 comparison across completed runs and batches. | [Compare models](#compare-models) |
+| [Code/prepare_data.py](Code/prepare_data.py) | NetCDF loading, coordinate and unit conversion, calendar checks and seasonal adjustment. | [Driver functions](#driver-functions) |
 | [src/M0.py](src/M0.py) | Inventory, climatology, spatial weighting and shared statistics. | [M0](#m0) |
 | [src/M1.py](src/M1.py) | Wave spectra, masks, filtering, variance and observational skill. | [M1](#m1) |
 | [src/M2.py](src/M2.py) | Propagation, lag regressions, event composites and empirical orthogonal functions (EOFs). | [M2](#m2) |
@@ -20,13 +25,114 @@ Evaluate the Madden–Julian oscillation (MJO) and convectively coupled equatori
 | [Code/prec_ps/Precipitation_PowerSpectrum.py](Code/prec_ps/Precipitation_PowerSpectrum.py) | Command-line WK99 analysis of one NetCDF file or the configured CMIP6 archive. | [Precipitation driver](#precipitation-driver) |
 | [Code/prec_ps/diag.sh](Code/prec_ps/diag.sh) | Partial shell setup for discovering models. It sets paths and uses Bash array syntax. It stops before computing spectra. | [Precipitation driver](#precipitation-driver) |
 | [tests/test_protocol.py](tests/test_protocol.py) | Synthetic data generators, diagnostic checks and a NetCDF round trip. | [Tests](#tests) |
+| [tests/test_driver.py](tests/test_driver.py) | Temporary NetCDF inputs for loading, validation and end-to-end diagnosis checks. | [Tests](#tests) |
+| [tests/test_batch.py](tests/test_batch.py) | Model selection, command-line inputs, failure isolation, retries and equal-model summaries. | [Tests](#tests) |
+
+## Run multiple models
+
+Use the [Python dependencies](#run-on-local-files) and Bash 4.3 or newer. Run the commands below from the repository root. To use a particular interpreter, activate its environment or set the shell variable `PYTHON` to its executable path.
+
+### Configure inputs
+
+Open [Code/models.json](Code/models.json). **All input paths are blank.** The template includes TaiESM1 and MIROC6 historical runs. Each entry in `runs` represents one unique model, experiment and member. Add entries for additional models or members. The driver checks supplied identifiers against available file metadata before computing anything.
+
+- **Separate files per model.** In each run's `files` object, add a key such as `"pr"` with the path to that model's daily precipitation file. Use a list of paths or a quoted glob pattern for time slices. For a merged file, set that run's `combined` path. Leave unused runs blank to skip them.
+- **Shared archive layout.** Fill in a path or pattern once in the top-level `files` object. Tokens `{model}`, `{experiment}`, `{member}`, `{grid}` and `{model_directory}` expand for each run. For example, a directory containing one folder per model can use the pattern `{model_directory}/{model}/pr_day_{model}_{experiment}_{member}_*.nc` for `pr`. Restrict a pattern to a single grid. Per-run paths override shared entries. A per-run empty string disables that shared variable.
+- **Discover model folders.** Set `model_directory` to their parent directory and replace the two sample runs with one entry using `"model": "*"`. Set the desired experiment and member on that entry. Each visible subdirectory name becomes a model ID. Nonmatching file patterns fail that run and are recorded in its log.
+- **Comparison settings.** Set `years` to a shared inclusive range, e.g. `[1995, 2014]`. A null endpoint leaves that end open. You can override `years`, `edge_days` and `save_prepared` per run. Leave `grid` and `calendar` empty for automatic detection or provide expected metadata values. Native calendars are preserved.
+
+JSON paths are relative to the configuration file. Command-line paths are relative to the working directory. Quoting patterns prevents the shell from expanding them before Python selects the run.
+
+### Batch execution
+
+List configured entries, then check actual paths, metadata, unit conversions, time continuity and grid alignment before writing results. The dry run does not execute FFTs or check every field value.
+
+```bash
+python Code/run_diagnostics.py --config Code/models.json --list-runs
+bash Code/run_batch.sh --dry-run
+bash Code/run_batch.sh --jobs 2
+```
+
+The default is one worker. Increase `--jobs` only when memory allows multiple full-record FFTs. Use `--config` for another JSON file and `--output-dir` to change the parent directory. Each invocation gets a fresh `batch_XXXXXXXX` directory under `output/diagnostics` with separate run directories and a `logs` folder. A failed run does not stop other runs. The shell returns a nonzero status if any fail.
+
+To retry one run after correcting its inputs, select it with any combination of the three exact filters. The command below creates a separate batch containing that member.
+
+```bash
+bash Code/run_batch.sh --model TaiESM1 --experiment historical --member r1i1p1f1
+```
+
+For a single process, including a scheduler job, call the Python driver directly. A configuration selection must resolve to exactly one entry. You can also bypass the configuration with `--input` for a merged file or repeated `--file VAR=PATH` arguments. In the latter example, set the shell variable `PR_PATH` to the actual file path first.
+
+```bash
+python Code/run_diagnostics.py --config Code/models.json --model TaiESM1 --years 1995 2014
+python Code/run_diagnostics.py --model TaiESM1 --experiment historical --member r1i1p1f1 --file "pr=$PR_PATH"
+```
+
+Use `--edge-days`, `--save-prepared` or `--no-save-prepared` to override these settings for a command. Both entry points accept `--help`.
+
+### Compare models
+
+After reviewing the logs, run the M5 command printed by the shell. Supply the actual batch directory. If you retried failed members, pass both directories together, e.g. `python Code/summarize.py "$BATCH_DIR" "$RETRY_DIR"`. Each completed member must occur only once.
+
+The summary uses completed run folders, checks the analysis window, sampling and preprocessing settings within each experiment, then averages members before calculating model spread. It accepts December 30 as the end of year for 360-day calendars. Check grid comparability and variable coverage before interpreting results. The summary uses the first batch's `M5/` folder by default or a directory supplied with `--output-dir`.
+
+| File | Contents |
+| --- | --- |
+| `runs.csv` | Run IDs, dates, calendar, grid label and source directory |
+| `metrics.csv` | All per-member metrics, with unavailable measurements left blank |
+| `model_means.csv` | One member average per model and experiment |
+| `spread.csv` | Equal-model mean, sample standard deviation, quantiles and model count per metric and experiment, when scalar metrics are available |
+
+## Run on local files
+
+1. Open [Code/run_diagnostics.py](Code/run_diagnostics.py) and find **Local settings**. All input filenames start blank. For a first run, paste the path to a daily precipitation file between the quotes next to `"pr"` in `INPUT_FILES`. Leave the other entries blank.
+2. For several variables in one NetCDF file, set `INPUT_FILE`. For separate files, fill in the corresponding `INPUT_FILES` entries. Each entry also accepts a Python list of paths for successive time slices. Individual entries override the same variables in the combined file. Relative paths resolve from the working directory.
+3. Set `YEARS` to an inclusive pair such as `(1995, 2014)`, or keep `(None, None)` for all supplied samples. Check the fallback labels `TaiESM1`, `historical` and `r1i1p1f1`. File attributes `source_id`, `experiment_id` and `variant_label` take precedence.
+4. From the repository root, run the following commands in your Python environment. The install step is only needed for missing packages.
+
+```bash
+python -m pip install numpy scipy pandas xarray cftime h5py h5netcdf "dask[array]"
+python Code/run_diagnostics.py
+```
+
+The driver opens only the files you specify. With all filenames blank it prints an instruction and exits before creating output. For NetCDF4 it uses h5netcdf. Older NetCDF formats need a compatible xarray reader.
+
+| Supplied fields | Products enabled |
+| --- | --- |
+| Any supported time-dependent field | M0 inventory and mean fields |
+| `pr` or `rlut` | M1 spectra, masks and band metrics. MJO and Kelvin filtered fields and seasonal maps. M2 winter and Kelvin longitude–lag regressions. Rain takes priority as the local index, with negative OLR as a fallback. |
+| `ua` | Spectra at available 850, 200 and 250 hPa levels. With 850 hPa wind and convection data, the spectra include coherence and phase. |
+| A convection index and any of `ua`, `va`, `wap`, `ta`, `zg`, `hus`, `hur` | M2 longitude–pressure–lag sections for each supplied profile |
+| `pr` with `prc` or `rlut` | M3 mean convective fraction or greenhouse enhancement, respectively |
+| `pr`, `hur`, `sftlf` | M3 rainfall percentile profiles and RH contrast using 850 and 700 hPa |
+| `ta`, `hus`, `ps` | M3 column water, saturation water and column relative humidity. Add `zg`, `wap` and `sftlf` for warm-pool stability. |
+| `hus`, `ua`, `va`, `wap`, `ps` | M4 moisture budget and the Sumatra layer mean when levels cover 700–850 hPa. Add `ta` and `zg` for tropospheric regime columns. |
+| [Nine flux fields](#column-budgets-and-regime-diagnostics) | M4 radiative and turbulent fluxes. Supplying the regime-column inputs as well enables the truncated MSE budget. |
+
+**Output** goes to `output/diagnostics/<model>_<experiment>_<member>_<start>_<end>/`. Each run writes NetCDF products, `availability.csv`, one M5 run row in `metrics.csv` and `settings.json` listing the current products. Set `SAVE_PREPARED = True` to save the tropical physical fields and available wave anomalies too. Reusing a destination replaces matching files. Use a new `OUTPUT_DIR` to keep different settings separate.
+
+**Scope and preparation.** Supply one matched grid and time axis per run. The loader selects 25°S–25°N, orders longitude on [0°, 360°), converts recognized units and retains the original calendar. It accepts `latitude`, `longitude`, `level`, `pressure_level` and `precipitation_flux` aliases. Provide explicit units and fixed pressure levels. Regrid mismatched files and convert hybrid levels upstream. Supply `areacella` for cell areas. The ocean mask uses land fraction below 50%.
+
+Wave inputs need global longitude, paired tropical latitudes and finite samples. The driver removes the mean and three annual harmonics without detrending. It skips spectra below 192 days and skips a field's FFT if values are missing. The default filter trims 100 days at each end and needs more than 30 days left for lag regressions. Use several complete years for seasonal fits. Profile regressions average 10°S–10°N before removing annual harmonics.
+
+Budgets use unfiltered inputs at their original sampling rate. Daily budgets are approximate. The driver uses point pressure levels spanning 100–1000 hPa for tropospheric columns. For full-column closure, observed EOF projections or comparisons across models, use the [additional workflows](src/README.md#moisture-budgets-and-b5) and [M5 functions](#m5) with the required reference data.
+
+### Driver functions
+
+- `Code.prepare_data.open_run(files, *, combined="", years=(None, None))` takes a variable-to-path mapping, an optional combined input and inclusive year limits. Use it in a `with` block and compute or save the lazy Dataset before leaving the block.
+- `Code.prepare_data.anomalies(field)` takes a continuous, decoded time series or field and returns its seasonal residual. A missing time sample invalidates the fit at that location.
+- `Code.run_diagnostics.run(files, *, combined="", years=(None, None), output_dir=OUTPUT_DIR, edge_days=EDGE_DAYS, save_prepared=SAVE_PREPARED, model=None, experiment=None, member=None, grid=None, calendar=None, dry_run=False)` accepts the same inputs plus output, identity and filtering settings. It returns the destination path. With `dry_run=True` it checks the inputs without writing files.
+- `configured_runs(config, filters)` selects nonblank entries from a JSON path using a dictionary of model, experiment or member filters. `main(argv=None)` reads command-line arguments and runs the selected entry. Internally, `_expand_models(entries, directory)` expands directory discovery, `_resolve(value, base, labels)` expands input patterns and `_paths(value)` serializes filenames.
+- `Code.summarize.summarize(batches, output_dir=None)` accepts a list of batch directory Paths and an optional summary directory Path. Returns the location of the M5 CSV files.
+- `wave_diagnostics(ds, products, row, *, edge_days, save_prepared)` and `process_diagnostics(ds, products, row)` take the prepared Dataset and two dictionaries for named xarray products and scalar run metrics. They update the dictionaries in place.
+- The loader calls `_prepare(field, name, years)` on each input DataArray with its CMIP variable name and year range. It calls `_convert(field, name)` to convert the declared units to those in [Preparing inputs](#preparing-inputs).
 
 ## Quick start
 
 Run Python from the repository root. The analysis modules use NumPy, SciPy, pandas and xarray. Add cftime for nonstandard calendars, h5netcdf for the archive examples and tests, Matplotlib for plots and pytest for the tests.
 
 ```bash
-python -m pip install numpy scipy pandas xarray cftime h5netcdf matplotlib pytest
+python -m pip install numpy scipy pandas xarray cftime h5py h5netcdf "dask[array]" matplotlib pytest
 ```
 
 This example needs no external files. It generates an eastward wave with zonal wavenumber 2 and a 48-day period, recovers both from the spectrum and builds a longitude–lag regression.
@@ -479,7 +585,7 @@ These functions support the public calculations above. The calling module prepar
 Run the synthetic suite from the repository root. It uses no CMIP archive files.
 
 ```bash
-python -m pytest -q tests/test_protocol.py
+python -m pytest -q tests
 ```
 
 <details>
@@ -491,7 +597,11 @@ python -m pytest -q tests/test_protocol.py
 - `profile()`<br>
   Takes no arguments. Returns a descending pressure coordinate in Pa for column tests.
 
-Pytest supplies the two test inputs shown below. All other tests construct their data internally.
+The driver tests use `_rain(days=384)` to generate synthetic daily NetCDF inputs. Pytest supplies a temporary directory to `test_blank_config_creates_no_output(tmp_path)`, `test_split_rain_end_to_end(tmp_path)`, `test_alignment_and_input_errors(tmp_path)` and `test_short_merged_run_with_budget_fields(tmp_path)`.
+
+The batch tests use `_write_rain(path, model, member="r1", start=0, stop=384)` for synthetic time slices and `_batch(config, *flags)` for shell calls. Pytest supplies the working directory for `test_cli_paths_and_metadata(tmp_path)`, `test_config_validation_and_selection(tmp_path)`, `test_batch_discovers_models_isolates_failure_and_retries(tmp_path)` and `test_summary_weights_models_and_checks_periods(tmp_path)`.
+
+Pytest supplies two additional inputs for the protocol tests.
 
 - `test_parseval_with_nonuniform_latitude_weights(n)`<br>
   Pytest supplies segment lengths of 191 and 192 samples to check odd and even power normalization.

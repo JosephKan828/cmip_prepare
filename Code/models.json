@@ -1,0 +1,50 @@
+{
+  "model_directory": "",
+  "years": [null, null],
+  "edge_days": 100,
+  "save_prepared": false,
+  "files": {
+    "pr": "",
+    "rlut": "",
+    "ua": "",
+    "va": "",
+    "wap": "",
+    "ta": "",
+    "hus": "",
+    "zg": "",
+    "hur": "",
+    "ps": "",
+    "prc": "",
+    "prw": "",
+    "sftlf": "",
+    "areacella": "",
+    "rsdt": "",
+    "rsut": "",
+    "rsds": "",
+    "rsus": "",
+    "rlds": "",
+    "rlus": "",
+    "hfls": "",
+    "hfss": ""
+  },
+  "runs": [
+    {
+      "model": "TaiESM1",
+      "experiment": "historical",
+      "member": "r1i1p1f1",
+      "grid": "",
+      "calendar": "",
+      "combined": "",
+      "files": {}
+    },
+    {
+      "model": "MIROC6",
+      "experiment": "historical",
+      "member": "r1i1p1f1",
+      "grid": "",
+      "calendar": "",
+      "combined": "",
+      "files": {}
+    }
+  ]
+}
