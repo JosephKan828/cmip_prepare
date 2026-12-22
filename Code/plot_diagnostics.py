@@ -48,19 +48,20 @@ RAINFALL_WAVE_COLORS = {"MJO": "YlGn", "Kelvin": "YlGnBu"}
 RAINFALL_ANOMALY_BOUNDS = (-5, 5)
 RAINFALL_ANOMALY_TICKS = (-5, -2.5, 0, 2.5, 5)
 FIELD_STYLES = {
-    ("M0_climatology", "pr"): ("BrBG", (0, 30), "max"),
-    ("M0_climatology", "hus"): ("Blues", (0, 20), "max"),
-    ("M1_pr_persistence", "pr"): ("BrBG", (0, 1), "min"),
+    ("M0_climatology", "pr"): ("BrBG", (0, 15), "max", (0, 3, 6, 9, 12, 15)),
+    ("M0_climatology", "hus"): ("Blues", (0, 20), "max", None),
+    ("M1_pr_persistence", "pr"): ("BrBG", (0, 1), "min", None),
 }
 COASTLINE_FILE = Path(__file__).with_name("data") / "natural_earth_110m_coastline.geojson"
 
 
 @contextmanager
-def figure(path, title, note, count=1, cols=2, size=None, **kwargs):
+def figure(path, title, note, count=1, cols=2, size=None, width=None, **kwargs):
     """Save a named panel set and release its artists even if plotting fails."""
     cols = min(cols, count)
     rows = (count + cols - 1) // cols
-    size = size or (10 if cols == 1 else 6.3 * cols, 3.4 * rows + 1.2)
+    default_width = 10 if cols == 1 else 6.3 * cols
+    size = size or (width or default_width, 3.4 * rows + 1.2)
     fig, axes = plt.subplots(rows, cols, squeeze=False, figsize=size,
                              layout="constrained", **kwargs)
     try:
@@ -156,15 +157,17 @@ def spectrum(ds, page):
             fields.append(view.background)
             fields = [np.log10(f.where(f > 0)) for f in fields]
             if variable == "pr":
-                scale, cmap, extend = (-15, -10), "Reds", "both"
+                scale, cmap, extend = (-12, -10), "Reds", "both"
             else:
                 finite = np.concatenate([f.values[np.isfinite(f.values)] for f in fields])
                 scale = limits(np.percentile(finite, (2, 100))) if finite.size else (0, 1)
                 extend = "min"
             caption = f"log₁₀ power  [{units}]"
         elif suffix == "_ratio" and variable == "pr":
-            scale, cmap = (.5, 1.5), "Purples"
-            ticks = (.5, .75, 1, 1.25, 1.5)
+            scale = (.8, 1.5)
+            cmap = matplotlib.colormaps["Purples"].with_extremes(under="white")
+            extend = "max"
+            ticks = (.8, 1, 1.25, 1.5)
         title = f"{signal}  ·  Wavenumber–frequency spectrum"
         if suffix == "_ratio":
             title = f"{signal}  ·  Power relative to the background"
@@ -210,10 +213,12 @@ def seasonal(ds, page, signal, mode):
     fixed = signal == "pr" and mode in RAINFALL_WAVE_COLORS
     cmap = "Blues" if fixed else "viridis"
     bounds = (0, 20) if fixed else (0, limits(variance.values)[1])
-    with page(f"{LABELS.get(signal, signal)}  ·  {mode} seasonal variance", len(seasons)) as (fig, axes):
+    width = (16 if len(seasons) > 1 else 12.8) if fixed else None
+    title = f"{LABELS.get(signal, signal)}  ·  {mode} seasonal variance"
+    with page(title, len(seasons), width=width) as (fig, axes):
         for ax, season in zip(axes, seasons):
             image = mesh(ax, variance.sel(season=season), "lon", "lat", cmap=cmap, bounds=bounds)
-            if signal == "pr" and mode == "MJO":
+            if fixed:
                 add_coastlines(ax)
             peak = float(ds.peak_latitude.sel(season=season))
             lat = f"{abs(peak):.1f}°{'N' if peak >= 0 else 'S'}"
@@ -315,7 +320,12 @@ def field_pages(ds, page, name):
     for first in range(0, len(names), 6):
         group = names[first:first+6]
         suffix = f"_{first // 6 + 1}" if len(names) > 6 else ""
-        with page(title, len(group), suffix=suffix) as (fig, axes):
+        layout = {}
+        if name == "M0_climatology" and "pr" in group:
+            layout["width"] = 16 if len(group) > 1 else 12.8
+            if len(group) == 2:
+                layout["gridspec_kw"] = {"width_ratios": [1.35 if key == "pr" else 1 for key in group]}
+        with page(title, len(group), suffix=suffix, **layout) as (fig, axes):
             for ax, key in zip(axes, group):
                 f = ds[key]
                 units = f.attrs.get("units", "")
@@ -346,14 +356,14 @@ def field_pages(ds, page, name):
                 if style is None:
                     low, high = limits(f.values)
                     bounds = limits(f, True) if low < 0 < high else (low, high)
-                    cmap, extend = ("RdBu" if bounds[0] < 0 else "viridis"), "neither"
+                    cmap, extend, ticks = ("RdBu" if bounds[0] < 0 else "viridis"), "neither", None
                 else:
-                    cmap, bounds, extend = style
+                    cmap, bounds, extend, ticks = style
                 image = mesh(ax, f, "lon", y, cmap=cmap, bounds=bounds)
-                if name == "M0_climatology" and key == "pr" and y == "lat":
+                if key == "pr" and y == "lat" and name in ("M0_climatology", "M1_pr_persistence"):
                     add_coastlines(ax)
                 ax.set_title(label)
-                fig.colorbar(image, ax=ax, label=unit, pad=.02, extend=extend)
+                fig.colorbar(image, ax=ax, label=unit, pad=.02, extend=extend, ticks=ticks)
 
 
 def process_plot(ds, page, name):

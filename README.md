@@ -112,16 +112,16 @@ The rainfall and humidity diagnostics use fixed color scales so the same color r
 
 | Panel | Colormap | Limits |
 | --- | --- | --- |
-| Mean rainfall | `BrBG` | 0 to 30 mm/day |
+| Mean rainfall | `BrBG` | 0 to 15 mm/day |
 | Mean specific humidity | `Blues` | 0 to 20 g/kg |
-| Rainfall power, all three spectrum panels | `Reds` | −15 to −10, log₁₀ of power in (kg m⁻² s⁻¹)² |
-| Rainfall power divided by background | `Purples` | 0.5 to 1.5 |
+| Rainfall power, all three spectrum panels | `Reds` | −12 to −10, log₁₀ of power in (kg m⁻² s⁻¹)² |
+| Rainfall power divided by background | `Purples` | 0.8 to 1.5. Ratios below 0.8 are white, and the color bar extends above 1.5. |
 | MJO-filtered rainfall and winter rainfall Hovmöller | `YlGn` | −5 to 5 |
 | Kelvin-filtered rainfall and Kelvin rainfall Hovmöller | `YlGnBu` | −5 to 5 |
 | MJO and Kelvin seasonal rainfall variance | `Blues` | 0 to 20 (mm/day)² |
 | Rainfall persistence | `BrBG` | 0 to 1 |
 
-Filtered rainfall is in mm/day. Rainfall Hovmöller regressions are in mm/day per standard deviation of the reference index. Mean rainfall and MJO seasonal variance maps draw continental shorelines from the bundled [Natural Earth 1:110m coastline](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-coastline/). The plotting command reads the coastline locally.
+Filtered rainfall is in mm/day. Rainfall Hovmöller regressions are in mm/day per standard deviation of the reference index. Mean rainfall, MJO and Kelvin seasonal variance, and rainfall persistence maps draw continental shorelines from the bundled [Natural Earth 1:110m coastline](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-coastline/). The mean rainfall and seasonal variance figures use wider layouts.
 
 **Other plotting commands** use the same batch directory.
 

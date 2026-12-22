@@ -30,12 +30,14 @@ def test_plot_rain_and_humidity(tmp_path, monkeypatch):
     # A previous run could leave files that are no longer part of the current manifest.
     (folder / "M3_moisture.nc").touch()
     rendered = {}
+    widths = {}
     original_figure = plots.figure
 
     @contextmanager
     def inspect_panels(path, *args, **kwargs):
         with original_figure(path, *args, **kwargs) as (fig, axes):
             yield fig, axes
+            widths[path.stem] = fig.get_figwidth()
             rendered[path.stem] = [
                 (mesh.get_cmap().name, mesh.get_clim(),
                  any(isinstance(layer, LineCollection) for layer in ax.collections))
@@ -43,6 +45,15 @@ def test_plot_rain_and_humidity(tmp_path, monkeypatch):
                 for mesh in ax.collections
                 if isinstance(mesh, QuadMesh)
             ]
+            if path.stem == "M1_pr_spectra_ratio":
+                for ax in axes:
+                    mesh = next(layer for layer in ax.collections if isinstance(layer, QuadMesh))
+                    np.testing.assert_allclose(mesh.to_rgba(.79), (1, 1, 1, 1))
+                    assert mesh.to_rgba(.8) != (1, 1, 1, 1)
+                assert mesh.colorbar.extend == "max"
+            elif path.stem == "M0_climatology":
+                rainfall = next(layer for layer in axes[0].collections if isinstance(layer, QuadMesh))
+                np.testing.assert_allclose(rainfall.colorbar.get_ticks(), (0, 3, 6, 9, 12, 15))
 
     monkeypatch.setattr(plots, "figure", inspect_panels)
     figures = plots.plot([folder], dpi=45)
@@ -54,18 +65,21 @@ def test_plot_rain_and_humidity(tmp_path, monkeypatch):
     assert plots.metric_label("pr_MJO_std")[2] == 86400
     assert plots.metric_label("pr_MJO_variance")[2] == 86400**2
     expected_panels = {
-        "M0_climatology": [("BrBG", (0, 30), True), ("Blues", (0, 20), False)],
-        "M1_pr_spectra": [("Reds", (-15, -10), False)] * 3,
-        "M1_pr_spectra_ratio": [("Purples", (.5, 1.5), False)] * 2,
+        "M0_climatology": [("BrBG", (0, 15), True), ("Blues", (0, 20), False)],
+        "M1_pr_spectra": [("Reds", (-12, -10), False)] * 3,
+        "M1_pr_spectra_ratio": [("Purples", (.8, 1.5), False)] * 2,
         "M1_pr_MJO_filtered": [("YlGn", (-5, 5), False)],
         "M2_pr_winter_hov": [("YlGn", (-5, 5), False)],
         "M1_pr_Kelvin_filtered": [("YlGnBu", (-5, 5), False)],
         "M2_pr_Kelvin_hov": [("YlGnBu", (-5, 5), False)],
         "M1_pr_MJO_seasonal": [("Blues", (0, 20), True)] * 3,
-        "M1_pr_Kelvin_seasonal": [("Blues", (0, 20), False)] * 3,
-        "M1_pr_persistence": [("BrBG", (0, 1), False)],
+        "M1_pr_Kelvin_seasonal": [("Blues", (0, 20), True)] * 3,
+        "M1_pr_persistence": [("BrBG", (0, 1), True)],
     }
     assert {name: rendered[name] for name in expected_panels} == expected_panels
+    assert all(widths[name] == 16 for name in (
+        "M0_climatology", "M1_pr_MJO_seasonal", "M1_pr_Kelvin_seasonal"
+    ))
 
 
 def _metric_run(root, model, member, value, experiment="historical"):
