@@ -1,6 +1,8 @@
 """Headless plotting checks using only synthetic output in temporary folders."""
+from contextlib import contextmanager
 import json
 
+from matplotlib.collections import LineCollection, QuadMesh
 import numpy as np
 import pandas as pd
 import pytest
@@ -11,7 +13,7 @@ from Code.run_diagnostics import run
 from Code.summarize import summarize
 
 
-def test_plot_rain_and_humidity(tmp_path):
+def test_plot_rain_and_humidity(tmp_path, monkeypatch):
     time = xr.date_range("2001-01-01", periods=384, calendar="360_day", use_cftime=True)
     lon = np.arange(0, 360, 10)
     lat = np.arange(-15, 16, 5)
@@ -27,6 +29,22 @@ def test_plot_rain_and_humidity(tmp_path):
     products = json.loads((folder / "settings.json").read_text())["settings"]["products"]
     # A previous run could leave files that are no longer part of the current manifest.
     (folder / "M3_moisture.nc").touch()
+    rendered = {}
+    original_figure = plots.figure
+
+    @contextmanager
+    def inspect_panels(path, *args, **kwargs):
+        with original_figure(path, *args, **kwargs) as (fig, axes):
+            yield fig, axes
+            rendered[path.stem] = [
+                (mesh.get_cmap().name, mesh.get_clim(),
+                 any(isinstance(layer, LineCollection) for layer in ax.collections))
+                for ax in axes
+                for mesh in ax.collections
+                if isinstance(mesh, QuadMesh)
+            ]
+
+    monkeypatch.setattr(plots, "figure", inspect_panels)
     figures = plots.plot([folder], dpi=45)
     expected = {name for name in products if not name.startswith("prepared_")}
     assert {p.stem for p in figures} == expected | {"M1_pr_spectra_ratio"}
@@ -35,6 +53,19 @@ def test_plot_rain_and_humidity(tmp_path):
     assert not plots.plt.get_fignums()
     assert plots.metric_label("pr_MJO_std")[2] == 86400
     assert plots.metric_label("pr_MJO_variance")[2] == 86400**2
+    expected_panels = {
+        "M0_climatology": [("BrBG", (0, 30), True), ("Blues", (0, 20), False)],
+        "M1_pr_spectra": [("Reds", (-15, -10), False)] * 3,
+        "M1_pr_spectra_ratio": [("Purples", (.5, 1.5), False)] * 2,
+        "M1_pr_MJO_filtered": [("YlGn", (-5, 5), False)],
+        "M2_pr_winter_hov": [("YlGn", (-5, 5), False)],
+        "M1_pr_Kelvin_filtered": [("YlGnBu", (-5, 5), False)],
+        "M2_pr_Kelvin_hov": [("YlGnBu", (-5, 5), False)],
+        "M1_pr_MJO_seasonal": [("Blues", (0, 20), True)] * 3,
+        "M1_pr_Kelvin_seasonal": [("Blues", (0, 20), False)] * 3,
+        "M1_pr_persistence": [("BrBG", (0, 1), False)],
+    }
+    assert {name: rendered[name] for name in expected_panels} == expected_panels
 
 
 def _metric_run(root, model, member, value, experiment="historical"):

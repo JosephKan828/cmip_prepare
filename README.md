@@ -108,6 +108,21 @@ This produces **both** the per-run diagnostics and one comparison per eligible e
 
 For the default daily runs, the 15 numerical products produce 16 figures because raw and normalized spectra are separate. Rainfall and specific humidity use mm/day and g/kg in the plots. Optional prepared inputs and files absent from the current `settings.json` product list are ignored.
 
+The rainfall and humidity diagnostics use fixed color scales so the same color represents the same value across models.
+
+| Panel | Colormap | Limits |
+| --- | --- | --- |
+| Mean rainfall | `BrBG` | 0 to 30 mm/day |
+| Mean specific humidity | `Blues` | 0 to 20 g/kg |
+| Rainfall power, all three spectrum panels | `Reds` | −15 to −10, log₁₀ of power in (kg m⁻² s⁻¹)² |
+| Rainfall power divided by background | `Purples` | 0.5 to 1.5 |
+| MJO-filtered rainfall and winter rainfall Hovmöller | `YlGn` | −5 to 5 |
+| Kelvin-filtered rainfall and Kelvin rainfall Hovmöller | `YlGnBu` | −5 to 5 |
+| MJO and Kelvin seasonal rainfall variance | `Blues` | 0 to 20 (mm/day)² |
+| Rainfall persistence | `BrBG` | 0 to 1 |
+
+Filtered rainfall is in mm/day. Rainfall Hovmöller regressions are in mm/day per standard deviation of the reference index. Mean rainfall and MJO seasonal variance maps draw continental shorelines from the bundled [Natural Earth 1:110m coastline](https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-coastline/). The plotting command reads the coastline locally.
+
 **Other plotting commands** use the same batch directory.
 
 ```bash

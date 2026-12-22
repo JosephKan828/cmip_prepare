@@ -5,6 +5,7 @@ Only saved products and metrics are read. No access to the CMIP archive is neede
 """
 import argparse
 from contextlib import contextmanager
+from functools import lru_cache
 import json
 from pathlib import Path
 import sys
@@ -12,6 +13,7 @@ import sys
 import matplotlib
 matplotlib.use("Agg")
 from matplotlib import pyplot as plt
+from matplotlib.collections import LineCollection
 from matplotlib.colors import ListedColormap
 from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
@@ -42,6 +44,15 @@ LABELS = {"pr": "Rainfall", "hus": "Specific humidity", "rlut": "OLR",
           "-rlut": "Negative OLR", "negative_rlut": "Negative OLR",
           "ta": "Air temperature", "ua": "Zonal wind", "va": "Meridional wind",
           "wap": "Pressure velocity", "zg": "Geopotential height", "hur": "Relative humidity"}
+RAINFALL_WAVE_COLORS = {"MJO": "YlGn", "Kelvin": "YlGnBu"}
+RAINFALL_ANOMALY_BOUNDS = (-5, 5)
+RAINFALL_ANOMALY_TICKS = (-5, -2.5, 0, 2.5, 5)
+FIELD_STYLES = {
+    ("M0_climatology", "pr"): ("BrBG", (0, 30), "max"),
+    ("M0_climatology", "hus"): ("Blues", (0, 20), "max"),
+    ("M1_pr_persistence", "pr"): ("BrBG", (0, 1), "min"),
+}
+COASTLINE_FILE = Path(__file__).with_name("data") / "natural_earth_110m_coastline.geojson"
 
 
 @contextmanager
@@ -104,6 +115,20 @@ def mesh(ax, field, x, y, *, cmap="viridis", bounds=None):
     return image
 
 
+@lru_cache(maxsize=1)
+def coastline_segments():
+    """Load the bundled coastline in longitude conventions used by the maps."""
+    coordinates = json.loads(COASTLINE_FILE.read_text(encoding="utf-8"))["coordinates"]
+    lines = [np.asarray(line) for line in coordinates]
+    # Repeat the original 180°W–180°E lines to cover the 0–360° CMIP grids.
+    return [line + (offset, 0) for offset in (-360, 0, 360) for line in lines]
+
+
+def add_coastlines(ax):
+    lines = LineCollection(coastline_segments(), colors=INK, linewidths=.55, zorder=3)
+    ax.add_collection(lines, autolim=False)
+
+
 def dates(ax, time, axis="x"):
     # Integer positions preserve non-Gregorian dates without a Matplotlib date converter.
     ticks = np.unique(np.linspace(0, len(time) - 1, min(5, len(time)), dtype=int))
@@ -113,8 +138,8 @@ def dates(ax, time, axis="x"):
 
 def spectrum(ds, page):
     view = ds.sel(wavenumber=slice(-20, 20)).isel(frequency=slice(1, None))
-    signal = ds.attrs.get("signal", ds.attrs.get("variable", ""))
-    signal = LABELS.get(signal, signal)
+    variable = ds.attrs.get("signal", ds.attrs.get("variable", ""))
+    signal = LABELS.get(variable, variable)
     units = ds.symmetric.attrs.get("units", "")
     for suffix, caption, scale, cmap in (
         ("", "Power", None, "viridis"), ("_ratio", "Power / background", (.6, 1.4), "RdBu_r"),
@@ -124,13 +149,22 @@ def spectrum(ds, page):
             continue
         names = ["symmetric", "antisymmetric"]
         fields = [view[k + suffix] for k in names]
+        extend = "both" if suffix == "_ratio" else "neither"
+        ticks = None
         if not suffix:
             names.append("background")
             fields.append(view.background)
             fields = [np.log10(f.where(f > 0)) for f in fields]
-            finite = np.concatenate([f.values[np.isfinite(f.values)] for f in fields])
-            scale = limits(np.percentile(finite, (2, 100))) if finite.size else (0, 1)
+            if variable == "pr":
+                scale, cmap, extend = (-15, -10), "Reds", "both"
+            else:
+                finite = np.concatenate([f.values[np.isfinite(f.values)] for f in fields])
+                scale = limits(np.percentile(finite, (2, 100))) if finite.size else (0, 1)
+                extend = "min"
             caption = f"log₁₀ power  [{units}]"
+        elif suffix == "_ratio" and variable == "pr":
+            scale, cmap = (.5, 1.5), "Purples"
+            ticks = (.5, .75, 1, 1.25, 1.5)
         title = f"{signal}  ·  Wavenumber–frequency spectrum"
         if suffix == "_ratio":
             title = f"{signal}  ·  Power relative to the background"
@@ -146,8 +180,7 @@ def spectrum(ds, page):
                     ax.axhline(1/period, lw=.6, ls="--", color=INK, alpha=.5)
                     ax.text(.02, 1/period, f"{period} d", transform=ax.get_yaxis_transform(),
                             va="center", fontsize=8, backgroundcolor="white")
-            extend = "both" if suffix == "_ratio" else ("min" if not suffix else "neither")
-            fig.colorbar(image, ax=axes, label=caption, extend=extend, pad=.02)
+            fig.colorbar(image, ax=axes, label=caption, extend=extend, pad=.02, ticks=ticks)
 
 
 def masks(ds, page):
@@ -174,14 +207,19 @@ def seasonal(ds, page, signal, mode):
     seasons = [s for s in ("DJF", "MAM", "JJA", "SON") if s in ds.season.values]
     factor, unit = (M0.DAY, "mm/day") if signal == "pr" else (1, "W/m²")
     variance = ds.variance * factor**2
-    bounds = (0, limits(variance.values)[1])
+    fixed = signal == "pr" and mode in RAINFALL_WAVE_COLORS
+    cmap = "Blues" if fixed else "viridis"
+    bounds = (0, 20) if fixed else (0, limits(variance.values)[1])
     with page(f"{LABELS.get(signal, signal)}  ·  {mode} seasonal variance", len(seasons)) as (fig, axes):
         for ax, season in zip(axes, seasons):
-            image = mesh(ax, variance.sel(season=season), "lon", "lat", bounds=bounds)
+            image = mesh(ax, variance.sel(season=season), "lon", "lat", cmap=cmap, bounds=bounds)
+            if signal == "pr" and mode == "MJO":
+                add_coastlines(ax)
             peak = float(ds.peak_latitude.sel(season=season))
             lat = f"{abs(peak):.1f}°{'N' if peak >= 0 else 'S'}"
             ax.set_title(f"{season}   ·   zonal peak {lat}" if np.isfinite(peak) else season)
-        fig.colorbar(image, ax=axes, label=f"Variance ({unit})²", pad=.02)
+        fig.colorbar(image, ax=axes, label=f"Variance ({unit})²", pad=.02,
+                     extend="max" if fixed else "neither")
 
 
 def filtered(field, page, mode, samples):
@@ -192,11 +230,14 @@ def filtered(field, page, mode, samples):
     time = tail.time.values
     section = section.assign_coords(time=np.arange(len(time)))
     label = LABELS.get(field.name, field.name)
+    cmap = RAINFALL_WAVE_COLORS.get(mode) if field.name == "pr" else None
+    bounds = RAINFALL_ANOMALY_BOUNDS if cmap else limits(section, True)
     with page(f"{label}  ·  {mode} filter, 10°S–10°N, end of record") as (fig, axes):
         ax = axes[0]
-        image = mesh(ax, section, "lon", "time", cmap="RdBu", bounds=limits(section, True))
+        image = mesh(ax, section, "lon", "time", cmap=cmap or "RdBu", bounds=bounds)
         dates(ax, time, "y")
-        fig.colorbar(image, ax=ax, label=unit)
+        fig.colorbar(image, ax=ax, label=unit, extend="both" if cmap else "neither",
+                     ticks=RAINFALL_ANOMALY_TICKS if cmap else None)
 
 
 def regression(field, page, band):
@@ -218,12 +259,17 @@ def regression(field, page, band):
                     ax.set_xlabel("")
             fig.colorbar(image, ax=axes, label=f"{unit} per index SD", pad=.02)
     else:
+        mode = "MJO" if band == "winter" else band
+        cmap = RAINFALL_WAVE_COLORS.get(mode) if field.name == "pr" else None
+        bounds = RAINFALL_ANOMALY_BOUNDS if cmap else limits(field, True)
         with page(title) as (fig, axes):
             ax = axes[0]
-            image = mesh(ax, field, "lon", "lag", cmap="RdBu", bounds=limits(field, True))
+            image = mesh(ax, field, "lon", "lag", cmap=cmap or "RdBu", bounds=bounds)
             ax.axvline(90, lw=.9, ls="--", color=INK)
             ax.axhline(0, lw=.9, ls="--", color=INK)
-            fig.colorbar(image, ax=ax, label=f"{unit} per index SD")
+            fig.colorbar(image, ax=ax, label=f"{unit} per index SD",
+                         extend="both" if cmap else "neither",
+                         ticks=RAINFALL_ANOMALY_TICKS if cmap else None)
 
 
 def ridge(ds, page):
@@ -296,13 +342,18 @@ def field_pages(ds, page, name):
                     y = "plev"
                     label += "  ·  10°S–10°N"
                 f = (f * factor).compute()
-                low, high = limits(f.values)
-                signed = low < 0 < high
-                bounds = limits(f, signed) if name != "M1_pr_persistence" else (-1, 1)
-                image = mesh(ax, f, "lon", y, cmap="RdBu" if bounds[0] < 0 else "viridis",
-                             bounds=bounds)
+                style = FIELD_STYLES.get((name, key))
+                if style is None:
+                    low, high = limits(f.values)
+                    bounds = limits(f, True) if low < 0 < high else (low, high)
+                    cmap, extend = ("RdBu" if bounds[0] < 0 else "viridis"), "neither"
+                else:
+                    cmap, bounds, extend = style
+                image = mesh(ax, f, "lon", y, cmap=cmap, bounds=bounds)
+                if name == "M0_climatology" and key == "pr" and y == "lat":
+                    add_coastlines(ax)
                 ax.set_title(label)
-                fig.colorbar(image, ax=ax, label=unit, pad=.02)
+                fig.colorbar(image, ax=ax, label=unit, pad=.02, extend=extend)
 
 
 def process_plot(ds, page, name):
